@@ -183,6 +183,6 @@ Edit `Settings.java`, then run `Main` again. Examples:
 
 ## Repository and demo
 
-- Repository: [add GitHub link]
-- Commit hash of the demo version: [add hash]
-- Recorded demo: [add link]
+- Repository: (https://github.com/DalalKEyadeh/Clean-Wave-)
+- Commit hash of the demo version: 8193110
+- Recorded demo:
