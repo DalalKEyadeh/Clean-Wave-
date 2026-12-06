@@ -20,11 +20,6 @@ There is no hardware, real camera or real sensor in this PoC.
 - Eclipse IDE (or any Java IDE, or the command line)
 - No external libraries
 
-## How to open in Eclipse
-
-1. **File → Import… → General → Existing Projects into Workspace → Next**
-2. Choose **Select archive file** (the zip) or **Select root directory** (the unzipped folder) → **Finish**
-3. If you see red errors: right-click the project → **Properties → Java Build Path → Libraries** → check that a JRE is listed.
 
 ## How to run
 
@@ -32,8 +27,8 @@ All classes are in the `cleanwave` package. Right-click a file → **Run As → 
 
 | File to run | What it does |
 |---|---|
-| `Main.java` | **Full test.** Runs the boundary tests, then 30 missions × 3 planners with the perfect camera, then again with the weaker camera. Prints results and PASS/FAIL for AC1–AC6, and saves `results.csv` and `events.csv`. |
-| `SimulationViewer.java` | **Visual demo.** Shows the three planners side by side on the same map. Type a seed, choose a camera, click **Load scenario**, then **Play**. |
+| `Main.java` | **Full test.** Runs the boundary tests, then 30 missions × 3 planners with the perfect camera, then again with the weaker camera, then the energy test (±20%). Prints results and PASS/FAIL for AC1–AC6, and saves `results.csv` and `events.csv`. |
+| `SimulationViewer.java` | **Visual demo.** Shows the three planners side by side on the same map. Type a seed, choose a camera, click **Load scenario**, then **Play**. Teal **+** marks are the search points (grey once explored); a ring shows the one the robot is heading to. |
 | `ShowLog.java` | **Explains one mission.** Prints every decision of the adaptive planner with its score and reason, waste the camera never saw (with the closest distance), waste seen but not collected and why, and every checkpoint. Change `SEED` at the top of the file. |
 | `BoundaryTests.java` | **Shows each boundary test line by line** (just above and just below every limit). `Main` already runs these automatically. |
 
@@ -69,7 +64,8 @@ S = 0.4 W + 0.4 Q + 0.2 D
 ```
 
 - **W**: known waste within 20 m of the candidate, relative to the busiest candidate (0 to 1)
-- **Q**: water quality from FR-08 readings. 0 = measured clean, 0.5 = unknown, 1 = all three readings abnormal. A reading within 75 m can be used as an estimate. **For waste, Q is never below 0.5**, so clean water does not make waste less important.
+- **Q**: water quality from FR-08 readings. 0 = measured clean, 0.5 = unknown, 1 = all three readings abnormal. **For waste, Q is never below 0.5**, so clean water does not make waste less important.
+  - **Estimate from a nearby reading:** each measured checkpoint covers a circle with a **75 m radius** (`NEARBY_RADIUS`, assumed), about one fifth of the 300 × 300 m map. An unmeasured checkpoint or search point inside that circle takes the measured reading as its guess (the closest one if it is inside several circles). Outside every circle, the water stays unknown (Q = 0.5). The guess is replaced when the robot measures there itself. Example: a checkpoint 74 m from a clean reading is guessed "probably clean" (Q = 0), so the planner may visit a farther, unknown checkpoint first.
 - **D**: closeness (1 = closest candidate, 0 = farthest)
 
 Order of decisions:
@@ -97,7 +93,7 @@ A planner can only go to waste the camera has reported (within 15 m of the robot
 | Boustrophedon | The next point on its fixed lawn-mower route; it stops for a checkpoint only within 15 m |
 | Nearest Neighbour | A checkpoint only if one is within 15 m; otherwise the **nearest unvisited search point** |
 
-**Search points** (`World.java`): 36 hidden points on a 50 m grid, (25, 25), (25, 75), (75, 75) and so on. A point is crossed off when the robot comes within 25 m of it, because the camera has seen that area.
+**Search points** (`World.java`, shown in the viewer as teal **+** marks): 36 points on a 50 m grid, (25, 25), (25, 75), (75, 75) and so on. A point is crossed off when the robot comes within 25 m of it, because the camera has seen that area.
 
 **Why the Nearest Neighbour path looks like a staircase:** on a 50 m grid, two search points are often the same distance away. When there is a tie, the code takes the first one in its list (built column by column, bottom to top). The robot also counts a point as reached within 1.5 m, so it stops slightly short, which can make one neighbour a little closer than another. These two effects decide whether it turns up, down or right.
 
@@ -126,6 +122,17 @@ U = 0.5 × (eligible waste collected ÷ eligible waste) + 0.5 × (checkpoints me
 - Adaptive vs Nearest Neighbour: **+72.7%** (perfect), **+80.1%** (weaker); higher on 30 of 30 missions
 - AC1–AC6: all **PASS**. 0 reserve or storage violations in 90 runs; boundary tests 40/40
 - Slowest planner decision: under 7 ms (limit 100 ms)
+
+### Energy sensitivity test (±20%)
+
+The robot really uses 20% less or 20% more energy while moving (for example because of currents), but the planner still plans with 100 W. Same 30 seeds, perfect camera.
+
+| Real energy use | Adaptive vs baselines | Adaptive below the 128 Wh reserve | Baselines below the reserve |
+|---|---|---|---|
+| −20% | +119.1% / +72.7%, won 30 of 30 | 0 of 30 (closest 17.2 Wh above) | 0 |
+| **+20%** | +129.0% / +77.4%, won 30 of 30 | **0 of 30** (closest 2.2 Wh above) | boustrophedon 30 of 30, Nearest Neighbour 25 of 30 (at most 0.8 Wh below) |
+
+**Result:** our planner passes at both settings. The shared safety check over-estimates energy by 10%, so it protects every planner up to +10%. At +20%, the two baselines dipped slightly below the reserve because they use their battery right up to the limit; our planner did not. **Next step:** if real energy use turns out to be more than 10% above the estimate, raise `SAFETY_FACTOR` or measure the real value on water.
 
 Run `Main` again on the final commit to confirm these numbers.
 
@@ -167,14 +174,16 @@ Edit `Settings.java`, then run `Main` again. Examples:
 
 - Operator demo checkpoints: `DEMO_SITES` (x, y in metres; the area is 300 × 300 m, base at (10, 10) bottom-left; keep at least one checkpoint 100 m or more from base)
 - Planner weights: `WEIGHT_WASTE`, `WEIGHT_QUALITY`, `WEIGHT_DISTANCE`
+- How far one water reading counts as a guess for nearby checkpoints: `NEARBY_RADIUS` (75 m)
 - Battery at start: `START_BATTERY` (180 Wh: a limited budget so the planners must make choices)
 - Weaker camera: `WEAK_DETECT_NEAR`, `WEAK_DETECT_FAR`, `WEAK_FALSE_ALARMS_PER_MIN`, `WEAK_WRONG_CLASS`
+- Energy test: `ENERGY_TEST_FACTORS` (default 0.8 and 1.2). `ENERGY_FACTOR` is the real energy use compared with what the planner assumes; leave it at 1.0.
 
 ## Limits
 
 - Simulation only: no waves, currents or obstacles; the area is a rectangle.
 - The camera is mocked; its numbers are team-proposed and are not results for NFR-06.
-- Energy use per metre is assumed. Next test: rerun with energy use ±20%, then measure it on water.
+- Energy use per metre is assumed. The ±20% test shows our planner stays above the reserve, but the shared 10% safety margin only covers up to +10% for every planner. Next: measure real energy use on water.
 
 ## References
 
@@ -183,6 +192,7 @@ Edit `Settings.java`, then run `Main` again. Examples:
 
 ## Repository and demo
 
-- Repository: (https://github.com/DalalKEyadeh/Clean-Wave-)
+- Repository: https://github.com/DalalKEyadeh/Clean-Wave-
 - Commit hash of the demo version: 819e110
-- Recorded demo:
+- Commit hash of the final version (energy test, search points): 0d168a4
+- Recorded demo: 
