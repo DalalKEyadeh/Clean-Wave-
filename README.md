@@ -184,5 +184,5 @@ Edit `Settings.java`, then run `Main` again. Examples:
 ## Repository and demo
 
 - Repository: (https://github.com/DalalKEyadeh/Clean-Wave-)
-- Commit hash of the demo version: 8193110
+- Commit hash of the demo version: 819e110
 - Recorded demo:
